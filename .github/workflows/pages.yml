@@ -1,0 +1,57 @@
+name: Publish portfolio
+on:
+  workflow_dispatch:
+  push:
+    branches: [main]
+    paths:
+      - .github/workflows/pages.yml
+permissions:
+  contents: read
+  pages: write
+  id-token: write
+concurrency:
+  group: pages
+  cancel-in-progress: false
+jobs:
+  deploy:
+    runs-on: ubuntu-latest
+    environment:
+      name: github-pages
+      url: ${{ steps.deployment.outputs.page_url }}
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/configure-pages@v5
+      - name: Prepare static portfolio
+        shell: bash
+        run: |
+          python3 - <<'PY'
+          import re
+          from pathlib import Path
+          from urllib.request import urlopen
+          source = 'https://cv-daniel-portafolio.neonshell5.chatgpt.site/'
+          destination = 'https://danohernandez.github.io/cvdaniel/'
+          root = Path('site')
+          root.mkdir(exist_ok=True)
+          paths = ['index.html', 'en/index.html', 'styles.css', 'script.js', 'translations.js']
+          assets = {'assets/portafolio-compartir.jpg'}
+          for name in paths:
+              with urlopen(source + name, timeout=30) as response:
+                  contents = response.read().decode('utf-8')
+              if name.endswith('.html') and 'Carlos Daniel Hernández Olivares' not in contents:
+                  raise ValueError('Unexpected portfolio HTML')
+              assets.update(re.findall(r'(?:src|href)="(?:\.\./)?(assets/[^"?#]+)', contents))
+              assets.update(re.findall(r'url\(["\']?(assets/[^"\')?#]+)', contents))
+              target = root / name
+              target.parent.mkdir(parents=True, exist_ok=True)
+              target.write_text(contents.replace(source, destination), encoding='utf-8')
+          for name in sorted(assets):
+              target = root / name
+              target.parent.mkdir(parents=True, exist_ok=True)
+              with urlopen(source + name, timeout=30) as response:
+                  target.write_bytes(response.read())
+          PY
+      - uses: actions/upload-pages-artifact@v3
+        with:
+          path: site
+      - uses: actions/deploy-pages@v4
+        id: deployment
